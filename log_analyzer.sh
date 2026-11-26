@@ -17,3 +17,9 @@ then
 	exit 1
 fi
 
+if [ ! -s "$LOG_FILE" ]
+then
+	echo "Error: Log file is empty: $LOG_FILE"
+	echo "rsyslog may not be running. Check it with: systemctl status rsyslog"
+	exit 1
+fi
