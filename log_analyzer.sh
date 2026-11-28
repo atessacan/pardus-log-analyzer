@@ -1,6 +1,7 @@
 #!/bin/bash
 
 LOG_FILE=/var/log/auth.log
+FAILED_PASSWORD_PATTERN='unix_chkpwd\[[0-9]+\]: password check failed'
 
 check_root() {
 	local CURRENT_UID=$(id -u)
@@ -31,12 +32,18 @@ check_file_not_empty() {
 }
 
 count_failed_password_attempts() {
-	local failed_count=$(grep -aE "unix_chkpwd\[[0-9]+\]: password check failed" "$LOG_FILE" | wc -l)
+	local failed_count=$(grep -aE "$FAILED_PASSWORD_PATTERN" "$LOG_FILE" | wc -l)
 	echo "Failed password attempts: $failed_count"
+}
+
+count_failed_attempts_by_user() {
+	echo "Failed password attempts by user: "
+	grep -aE "$FAILED_PASSWORD_PATTERN" "$LOG_FILE" | awk '{print $NF}' | tr -d '()' | sort | uniq -c
 }
 
 check_root
 check_file_exists
 check_file_not_empty
 count_failed_password_attempts
+count_failed_attempts_by_user
 
