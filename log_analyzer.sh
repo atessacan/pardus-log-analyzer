@@ -30,8 +30,13 @@ check_file_not_empty() {
 	fi
 }
 
+count_failed_password_attempts() {
+	local failed_count=$(grep -aE "unix_chkpwd\[[0-9]+\]: password check failed" "$LOG_FILE" | wc -l)
+	echo "Failed password attempts: $failed_count"
+}
+
 check_root
 check_file_exists
 check_file_not_empty
-
+count_failed_password_attempts
 
