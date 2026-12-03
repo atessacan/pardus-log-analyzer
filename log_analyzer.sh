@@ -3,6 +3,8 @@
 LOG_FILE=/var/log/auth.log
 FAILED_PASSWORD_PATTERN='unix_chkpwd\[[0-9]+\]: password check failed'
 SSH_FAILED_PATTERN='sshd(-session)?\[[0-9]+\]: Failed password'
+SCRIPT_DIR=$(dirname "$0")
+REPORT_DIR="$SCRIPT_DIR/reports"
 
 check_root() {
 	local CURRENT_UID=$(id -u)
