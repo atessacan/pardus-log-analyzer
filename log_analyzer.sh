@@ -2,6 +2,7 @@
 
 LOG_FILE=/var/log/auth.log
 FAILED_PASSWORD_PATTERN='unix_chkpwd\[[0-9]+\]: password check failed'
+SSH_FAILED_PATTERN='sshd(-session)?\[[0-9]+\]: Failed password'
 
 check_root() {
 	local CURRENT_UID=$(id -u)
@@ -32,8 +33,12 @@ check_file_not_empty() {
 }
 
 count_failed_password_attempts() {
-	local failed_count=$(grep -aE "$FAILED_PASSWORD_PATTERN" "$LOG_FILE" | wc -l)
-	echo "Failed password attempts: $failed_count"
+	local total_count=$(grep -aE "$FAILED_PASSWORD_PATTERN" "$LOG_FILE" | wc -l)
+	local ssh_count=$(grep -aE "$SSH_FAILED_PATTERN" "$LOG_FILE" | wc -l)
+	local local_count=$((total_count-ssh_count))
+	echo "Total failed password attempts: $total_count"
+	echo "	- Local (sudo / login): $local_count"
+	echo "	- Remote (SSH): $ssh_count"
 }
 
 count_failed_attempts_by_user() {
@@ -41,9 +46,14 @@ count_failed_attempts_by_user() {
 	grep -aE "$FAILED_PASSWORD_PATTERN" "$LOG_FILE" | awk '{print $NF}' | tr -d '()' | sort | uniq -c
 }
 
+count_failed_attempts_by_ip() {
+	echo "Failed SSH attempts by IP: "
+	grep -aE "$SSH_FAILED_PATTERN" "$LOG_FILE" | awk '{print $(NF-3)}' | sort | uniq -c | sort -nr
+}
+
 check_root
 check_file_exists
 check_file_not_empty
 count_failed_password_attempts
 count_failed_attempts_by_user
-
+count_failed_attempts_by_ip
