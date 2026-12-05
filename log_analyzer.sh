@@ -5,6 +5,7 @@ FAILED_PASSWORD_PATTERN='unix_chkpwd\[[0-9]+\]: password check failed'
 SSH_FAILED_PATTERN='sshd(-session)?\[[0-9]+\]: Failed password'
 SCRIPT_DIR=$(dirname "$0")
 REPORT_DIR="$SCRIPT_DIR/reports"
+REPORT_FILE="$REPORT_DIR/report_$(date +%Y-%m-%d).txt"
 
 check_root() {
 	local CURRENT_UID=$(id -u)
@@ -53,9 +54,15 @@ count_failed_attempts_by_ip() {
 	grep -aE "$SSH_FAILED_PATTERN" "$LOG_FILE" | awk '{print $(NF-3)}' | sort | uniq -c | sort -nr
 }
 
+generate_report() {
+	count_failed_password_attempts
+	count_failed_attempts_by_user
+	count_failed_attempts_by_ip
+}
+
 check_root
 check_file_exists
 check_file_not_empty
-count_failed_password_attempts
-count_failed_attempts_by_user
-count_failed_attempts_by_ip
+mkdir -p "$REPORT_DIR"
+generate_report > "$REPORT_FILE"
+echo "Report saved to: $REPORT_FILE"
