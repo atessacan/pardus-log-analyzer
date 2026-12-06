@@ -6,6 +6,12 @@ SSH_FAILED_PATTERN='sshd(-session)?\[[0-9]+\]: Failed password'
 SCRIPT_DIR=$(dirname "$0")
 REPORT_DIR="$SCRIPT_DIR/reports"
 REPORT_FILE="$REPORT_DIR/report_$(date +%Y-%m-%d).txt"
+LOG_DIR="$SCRIPT_DIR/logs"
+TOOL_LOG_FILE="$LOG_DIR/analyzer.log"
+
+log_message() {
+	echo "$(date "+%Y-%m-%d %H:%M:%S") $1" >> "$TOOL_LOG_FILE"
+}
 
 check_root() {
 	local CURRENT_UID=$(id -u)
@@ -60,9 +66,12 @@ generate_report() {
 	count_failed_attempts_by_ip
 }
 
+mkdir -p "$LOG_DIR"
+log_message "Analysis started"
 check_root
 check_file_exists
 check_file_not_empty
 mkdir -p "$REPORT_DIR"
 generate_report > "$REPORT_FILE"
 echo "Report saved to: $REPORT_FILE"
+log_message "Report saved to: $REPORT_FILE"
