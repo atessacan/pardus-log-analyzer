@@ -5,6 +5,7 @@
 LOG_FILE=/var/log/auth.log
 HIGH_THRESHOLD=10
 TRUSTED_IPS=()
+CRON_SCHEDULE="0 8 * * *"
 
 FAILED_PASSWORD_PATTERN='unix_chkpwd\[[0-9]+\]: password check failed'
 SSH_FAILED_PATTERN='sshd(-session)?\[[0-9]+\]: Failed password'
@@ -13,6 +14,8 @@ SUDO_UNAUTHORIZED_PATTERN='sudo(\[[0-9]+\])?: +[^ ]+ : user NOT in sudoers'
 DATE_FORMAT_PATTERN='^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
 
 SCRIPT_DIR=$(dirname "$0")
+# Full path of this script; cron needs it because it does not know "./"
+SCRIPT_PATH="$(cd "$SCRIPT_DIR" && pwd)/$(basename "$0")"
 CONFIG_FILE="$SCRIPT_DIR/config.conf"
 REPORT_DIR="$SCRIPT_DIR/reports"
 REPORT_FILE="$REPORT_DIR/report_$(date +%Y-%m-%d).txt"
@@ -88,11 +91,27 @@ check_date_format() {
     fi
 }
 
-# Common steps before any analysis: root check, log directory, config, log file checks
-prepare() {
+# Stops the script if a required program is not installed
+check_dependency() {
+    local program="$1"
+    local package="$2"
+    if ! command -v "$program" > /dev/null 2>&1
+    then
+        log_error "'$program' is not installed. Install it with: sudo apt install $package"
+        exit 1
+    fi
+}
+
+# Root check, log directory and config (no log file needed)
+prepare_basic() {
     check_root
     mkdir -p "$LOG_DIR"
     load_config
+}
+
+# Everything an analysis needs: basic steps plus log file checks
+prepare() {
+    prepare_basic
     check_file_exists
     check_file_not_empty
 }
@@ -240,6 +259,71 @@ run_date_range() {
         'substr($1, 1, 10) >= from && substr($1, 1, 10) <= to' "$LOG_FILE"
 }
 
+# ---------- Cron ----------
+
+# The cron line this tool adds
+cron_line() {
+    echo "$CRON_SCHEDULE $SCRIPT_PATH --report"
+}
+
+# Returns 0 (true) if our job is already in root's crontab
+cron_job_exists() {
+    crontab -l 2>/dev/null | grep -qF "$SCRIPT_PATH --report"
+}
+
+# --cron-add: schedules the daily report
+run_cron_add() {
+    prepare_basic
+    check_dependency crontab cron
+    if cron_job_exists
+    then
+        echo "The daily report is already scheduled:"
+        crontab -l | grep -F "$SCRIPT_PATH --report"
+        return
+    fi
+    # Old list + our new line, given back to crontab as the new list
+    if (crontab -l 2>/dev/null; cron_line) | crontab -
+    then
+        echo "Daily report scheduled: $(cron_line)"
+        log_message "Cron job added: $(cron_line)"
+    else
+        log_error "Could not add the cron job"
+        exit 1
+    fi
+}
+
+# --cron-remove: removes the scheduled daily report
+run_cron_remove() {
+    prepare_basic
+    check_dependency crontab cron
+    if ! cron_job_exists
+    then
+        echo "No scheduled report found."
+        return
+    fi
+    # Every line except ours, given back to crontab
+    if crontab -l | grep -vF "$SCRIPT_PATH --report" | crontab -
+    then
+        echo "Scheduled report removed."
+        log_message "Cron job removed"
+    else
+        log_error "Could not remove the cron job"
+        exit 1
+    fi
+}
+
+# --cron-status: shows whether the daily report is scheduled
+run_cron_status() {
+    prepare_basic
+    if cron_job_exists
+    then
+        echo "The daily report is scheduled:"
+        crontab -l | grep -F "$SCRIPT_PATH --report"
+    else
+        echo "The daily report is not scheduled."
+    fi
+}
+
 # --help: shows how to use the tool
 show_help() {
     echo "Usage: sudo $0 [OPTION]"
@@ -248,6 +332,9 @@ show_help() {
     echo "  --report                 Analyze the log file and save today's report"
     echo "  --search KEYWORD         Show log lines that contain KEYWORD"
     echo "  --date-range FROM TO     Show log lines between two dates (YYYY-MM-DD)"
+    echo "  --cron-add               Schedule the daily report with cron"
+    echo "  --cron-remove            Remove the scheduled daily report"
+    echo "  --cron-status            Show whether the daily report is scheduled"
     echo "  --help                   Show this help message"
 }
 
@@ -261,6 +348,15 @@ case "$1" in
         ;;
     --date-range)
         run_date_range "$2" "$3"
+        ;;
+    --cron-add)
+        run_cron_add
+        ;;
+    --cron-remove)
+        run_cron_remove
+        ;;
+    --cron-status)
+        run_cron_status
         ;;
     --help | "")
         show_help
