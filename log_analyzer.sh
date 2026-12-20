@@ -335,7 +335,83 @@ show_help() {
     echo "  --cron-add               Schedule the daily report with cron"
     echo "  --cron-remove            Remove the scheduled daily report"
     echo "  --cron-status            Show whether the daily report is scheduled"
+    echo "  --tui                    Open the terminal menu (whiptail)"
     echo "  --help                   Show this help message"
+}
+
+# ---------- TUI (whiptail) ----------
+
+# Shows a text file in a scrollable whiptail window
+tui_show_file() {
+    whiptail --title "$1" --scrolltext --textbox "$2" 25 100
+}
+
+# --tui: terminal menu; every option calls the same functions as the CLI
+run_tui() {
+    prepare_basic
+    check_dependency whiptail whiptail
+    local output_file=$(mktemp)
+    local choice keyword from_date to_date
+
+    while true
+    do
+        # whiptail writes the answer to stderr; 3>&1 1>&2 2>&3 swaps the channels so $( ) can catch it
+        choice=$(whiptail --title "Pardus Log Analyzer" --menu "Choose an action:" 20 70 8 \
+            "1" "Create today's report" \
+            "2" "Show today's report" \
+            "3" "Search by keyword" \
+            "4" "Filter by date range" \
+            "5" "Schedule daily report (cron)" \
+            "6" "Remove scheduled report (cron)" \
+            "7" "Show cron status" \
+            "8" "Exit" \
+            3>&1 1>&2 2>&3) || break
+
+        # Each action runs in ( ) so an "exit 1" inside it does not close the menu
+        case "$choice" in
+            1)
+                ( run_report ) > "$output_file" 2>&1
+                tui_show_file "Create report" "$output_file"
+                ;;
+            2)
+                if [ -f "$REPORT_FILE" ]
+                then
+                    tui_show_file "Today's report" "$REPORT_FILE"
+                else
+                    whiptail --title "Report" --msgbox "There is no report for today yet. Create one first." 8 60
+                fi
+                ;;
+            3)
+                keyword=$(whiptail --title "Search" --inputbox "Keyword to search:" 8 60 3>&1 1>&2 2>&3) || continue
+                ( run_search "$keyword" ) > "$output_file" 2>&1
+                tui_show_file "Search: $keyword" "$output_file"
+                ;;
+            4)
+                from_date=$(whiptail --title "Date range" --inputbox "Start date (YYYY-MM-DD):" 8 60 3>&1 1>&2 2>&3) || continue
+                to_date=$(whiptail --title "Date range" --inputbox "End date (YYYY-MM-DD):" 8 60 "$(date +%Y-%m-%d)" 3>&1 1>&2 2>&3) || continue
+                ( run_date_range "$from_date" "$to_date" ) > "$output_file" 2>&1
+                tui_show_file "Lines from $from_date to $to_date" "$output_file"
+                ;;
+            5)
+                ( run_cron_add ) > "$output_file" 2>&1
+                tui_show_file "Schedule report" "$output_file"
+                ;;
+            6)
+                ( run_cron_remove ) > "$output_file" 2>&1
+                tui_show_file "Remove schedule" "$output_file"
+                ;;
+            7)
+                ( run_cron_status ) > "$output_file" 2>&1
+                tui_show_file "Cron status" "$output_file"
+                ;;
+            8)
+                break
+                ;;
+        esac
+    done
+
+    rm -f "$output_file"
+    clear
 }
 
 # ---------- Main ----------
@@ -357,6 +433,9 @@ case "$1" in
         ;;
     --cron-status)
         run_cron_status
+        ;;
+    --tui)
+        run_tui
         ;;
     --help | "")
         show_help
