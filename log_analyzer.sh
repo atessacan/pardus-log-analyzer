@@ -252,6 +252,11 @@ run_date_range() {
     prepare
     check_date_format "$from_date"
     check_date_format "$to_date"
+    if [[ "$from_date" > "$to_date" ]]
+    then
+        log_error "Start date ($from_date) is after end date ($to_date)."
+        exit 1
+    fi
     log_message "Date range filter: $from_date to $to_date"
     # The first 10 characters of each line are the date (YYYY-MM-DD).
     # In this format, comparing dates as text gives the correct order.
