@@ -4,7 +4,7 @@ This is a Bash script that reads `/var/log/auth.log` on Pardus and tells you who
 
 You can use it from the command line, from a menu in the terminal (whiptail) or from a window on the desktop (Zenity). The menus don't have their own logic. They call the same functions as the command line options, so a report looks the same whichever way you create it.
 
-Demo video: VIDEO_LINK
+Demo video: https://youtu.be/IW_a3KqogMk
 
 ## What the report shows
 
