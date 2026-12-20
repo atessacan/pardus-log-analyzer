@@ -336,6 +336,7 @@ show_help() {
     echo "  --cron-remove            Remove the scheduled daily report"
     echo "  --cron-status            Show whether the daily report is scheduled"
     echo "  --tui                    Open the terminal menu (whiptail)"
+    echo "  --gui                    Open the graphical menu (Zenity), run with: sudo -E $0 --gui"
     echo "  --help                   Show this help message"
 }
 
@@ -414,6 +415,83 @@ run_tui() {
     clear
 }
 
+# ---------- GUI (Zenity) ----------
+
+# Shows a text file in a scrollable Zenity window
+gui_show_file() {
+    zenity --text-info --title="$1" --filename="$2" --width=900 --height=550 2>/dev/null
+}
+
+# --gui: graphical menu; every option calls the same functions as the CLI
+run_gui() {
+    prepare_basic
+    check_dependency zenity zenity
+    if [ -z "$DISPLAY" ]
+    then
+        log_error "No graphical session found. Run the GUI with: sudo -E $0 --gui"
+        exit 1
+    fi
+    local output_file=$(mktemp)
+    local choice keyword from_date to_date
+
+    while true
+    do
+        choice=$(zenity --list --title="Pardus Log Analyzer" --text="Choose an action:" \
+            --column="Action" \
+            "Create today's report" \
+            "Show today's report" \
+            "Search by keyword" \
+            "Filter by date range" \
+            "Schedule daily report (cron)" \
+            "Remove scheduled report (cron)" \
+            "Show cron status" \
+            --width=420 --height=380 2>/dev/null) || break
+
+        # Each action runs in ( ) so an "exit 1" inside it does not close the menu
+        case "$choice" in
+            "Create today's report")
+                ( run_report ) > "$output_file" 2>&1
+                gui_show_file "Create report" "$output_file"
+                ;;
+            "Show today's report")
+                if [ -f "$REPORT_FILE" ]
+                then
+                    gui_show_file "Today's report" "$REPORT_FILE"
+                else
+                    zenity --info --title="Report" --text="There is no report for today yet. Create one first." 2>/dev/null
+                fi
+                ;;
+            "Search by keyword")
+                keyword=$(zenity --entry --title="Search" --text="Keyword to search:" 2>/dev/null) || continue
+                ( run_search "$keyword" ) > "$output_file" 2>&1
+                gui_show_file "Search: $keyword" "$output_file"
+                ;;
+            "Filter by date range")
+                from_date=$(zenity --calendar --title="Date range" --text="Choose the start date" \
+                    --date-format=%Y-%m-%d 2>/dev/null) || continue
+                to_date=$(zenity --calendar --title="Date range" --text="Choose the end date" \
+                    --date-format=%Y-%m-%d 2>/dev/null) || continue
+                ( run_date_range "$from_date" "$to_date" ) > "$output_file" 2>&1
+                gui_show_file "Lines from $from_date to $to_date" "$output_file"
+                ;;
+            "Schedule daily report (cron)")
+                ( run_cron_add ) > "$output_file" 2>&1
+                gui_show_file "Schedule report" "$output_file"
+                ;;
+            "Remove scheduled report (cron)")
+                ( run_cron_remove ) > "$output_file" 2>&1
+                gui_show_file "Remove schedule" "$output_file"
+                ;;
+            "Show cron status")
+                ( run_cron_status ) > "$output_file" 2>&1
+                gui_show_file "Cron status" "$output_file"
+                ;;
+        esac
+    done
+
+    rm -f "$output_file"
+}
+
 # ---------- Main ----------
 case "$1" in
     --report)
@@ -436,6 +514,9 @@ case "$1" in
         ;;
     --tui)
         run_tui
+        ;;
+    --gui)
+        run_gui
         ;;
     --help | "")
         show_help
