@@ -268,7 +268,7 @@ run_date_range() {
 
 # The cron line this tool adds
 cron_line() {
-    echo "$CRON_SCHEDULE $SCRIPT_PATH --report"
+        echo "$CRON_SCHEDULE $SCRIPT_PATH --report >> $(dirname "$SCRIPT_PATH")/logs/cron.log 2>> $(dirname "$SCRIPT_PATH")/logs/cron_error.log"
 }
 
 # Returns 0 (true) if our job is already in root's crontab
