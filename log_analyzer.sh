@@ -10,6 +10,7 @@ FAILED_PASSWORD_PATTERN='unix_chkpwd\[[0-9]+\]: password check failed'
 SSH_FAILED_PATTERN='sshd(-session)?\[[0-9]+\]: Failed password'
 SSH_SUCCESS_PATTERN='sshd(-session)?\[[0-9]+\]: Accepted (password|publickey)'
 SUDO_UNAUTHORIZED_PATTERN='sudo(\[[0-9]+\])?: +[^ ]+ : user NOT in sudoers'
+DATE_FORMAT_PATTERN='^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
 
 SCRIPT_DIR=$(dirname "$0")
 CONFIG_FILE="$SCRIPT_DIR/config.conf"
@@ -76,6 +77,24 @@ check_file_not_empty() {
         echo "rsyslog may not be running. Check it with: systemctl status rsyslog" >&2
         exit 1
     fi
+}
+
+# Stops the script if the given text is not a date in YYYY-MM-DD format
+check_date_format() {
+    if [[ ! "$1" =~ $DATE_FORMAT_PATTERN ]]
+    then
+        log_error "Invalid date: '$1'. Use the YYYY-MM-DD format, for example 2026-12-20"
+        exit 1
+    fi
+}
+
+# Common steps before any analysis: root check, log directory, config, log file checks
+prepare() {
+    check_root
+    mkdir -p "$LOG_DIR"
+    load_config
+    check_file_exists
+    check_file_not_empty
 }
 
 # ---------- Helpers ----------
@@ -175,14 +194,80 @@ generate_report() {
     count_unauthorized_sudo
 }
 
+# ---------- Actions ----------
+
+# --report: writes today's report to the reports directory
+run_report() {
+    prepare
+    log_message "Report started"
+    mkdir -p "$REPORT_DIR"
+    generate_report > "$REPORT_FILE"
+    echo "Report saved to: $REPORT_FILE"
+    log_message "Report saved to: $REPORT_FILE"
+}
+
+# --search KEYWORD: prints the log lines that contain the keyword (case-insensitive)
+run_search() {
+    local keyword="$1"
+    if [ -z "$keyword" ]
+    then
+        echo "Error: --search needs a keyword. Example: sudo $0 --search sshd" >&2
+        exit 1
+    fi
+    prepare
+    log_message "Search started: $keyword"
+    local match_count=$(grep -aiF -- "$keyword" "$LOG_FILE" | wc -l)
+    echo "Lines containing '$keyword' in $LOG_FILE: $match_count"
+    grep -aiF -- "$keyword" "$LOG_FILE"
+}
+
+# --date-range FROM TO: prints the log lines between two dates (YYYY-MM-DD)
+run_date_range() {
+    local from_date="$1"
+    local to_date="$2"
+    if [ -z "$from_date" ] || [ -z "$to_date" ]
+    then
+        echo "Error: --date-range needs two dates. Example: sudo $0 --date-range 2026-12-01 2026-12-20" >&2
+        exit 1
+    fi
+    prepare
+    check_date_format "$from_date"
+    check_date_format "$to_date"
+    log_message "Date range filter: $from_date to $to_date"
+    # The first 10 characters of each line are the date (YYYY-MM-DD).
+    # In this format, comparing dates as text gives the correct order.
+    awk -v from="$from_date" -v to="$to_date" \
+        'substr($1, 1, 10) >= from && substr($1, 1, 10) <= to' "$LOG_FILE"
+}
+
+# --help: shows how to use the tool
+show_help() {
+    echo "Usage: sudo $0 [OPTION]"
+    echo ""
+    echo "Options:"
+    echo "  --report                 Analyze the log file and save today's report"
+    echo "  --search KEYWORD         Show log lines that contain KEYWORD"
+    echo "  --date-range FROM TO     Show log lines between two dates (YYYY-MM-DD)"
+    echo "  --help                   Show this help message"
+}
+
 # ---------- Main ----------
-check_root
-mkdir -p "$LOG_DIR"
-log_message "Analysis started"
-load_config
-check_file_exists
-check_file_not_empty
-mkdir -p "$REPORT_DIR"
-generate_report > "$REPORT_FILE"
-echo "Report saved to: $REPORT_FILE"
-log_message "Report saved to: $REPORT_FILE"
+case "$1" in
+    --report)
+        run_report
+        ;;
+    --search)
+        run_search "$2"
+        ;;
+    --date-range)
+        run_date_range "$2" "$3"
+        ;;
+    --help | "")
+        show_help
+        ;;
+    *)
+        echo "Error: Unknown option: $1" >&2
+        show_help >&2
+        exit 1
+        ;;
+esac
