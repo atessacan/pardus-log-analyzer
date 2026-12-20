@@ -1,10 +1,18 @@
 #!/bin/bash
 
-# ---------- Settings ----------
+# ---------- Default settings ----------
+# These values are used if config.conf is missing.
 LOG_FILE=/var/log/auth.log
+HIGH_THRESHOLD=10
+TRUSTED_IPS=()
+
 FAILED_PASSWORD_PATTERN='unix_chkpwd\[[0-9]+\]: password check failed'
 SSH_FAILED_PATTERN='sshd(-session)?\[[0-9]+\]: Failed password'
+SSH_SUCCESS_PATTERN='sshd(-session)?\[[0-9]+\]: Accepted (password|publickey)'
+SUDO_UNAUTHORIZED_PATTERN='sudo(\[[0-9]+\])?: +[^ ]+ : user NOT in sudoers'
+
 SCRIPT_DIR=$(dirname "$0")
+CONFIG_FILE="$SCRIPT_DIR/config.conf"
 REPORT_DIR="$SCRIPT_DIR/reports"
 REPORT_FILE="$REPORT_DIR/report_$(date +%Y-%m-%d).txt"
 LOG_DIR="$SCRIPT_DIR/logs"
@@ -21,6 +29,19 @@ log_message() {
 log_error() {
     echo "Error: $1" >&2
     log_message "ERROR: $1"
+}
+
+# ---------- Configuration ----------
+
+# Reads settings from config.conf; keeps the defaults if it is missing
+load_config() {
+    if [ -f "$CONFIG_FILE" ]
+    then
+        source "$CONFIG_FILE"
+        log_message "Config loaded: $CONFIG_FILE"
+    else
+        log_message "Config file not found, using defaults"
+    fi
 }
 
 # ---------- Checks ----------
@@ -57,6 +78,22 @@ check_file_not_empty() {
     fi
 }
 
+# ---------- Helpers ----------
+
+# Returns 0 (true) if the given IP is in the TRUSTED_IPS array
+is_trusted_ip() {
+    local ip="$1"
+    local trusted
+    for trusted in "${TRUSTED_IPS[@]}"
+    do
+        if [ "$ip" = "$trusted" ]
+        then
+            return 0
+        fi
+    done
+    return 1
+}
+
 # ---------- Analysis ----------
 
 # Total failed password attempts, split into local and remote (SSH)
@@ -75,23 +112,74 @@ count_failed_attempts_by_user() {
     grep -aE "$FAILED_PASSWORD_PATTERN" "$LOG_FILE" | awk '{print $NF}' | tr -d '()' | sort | uniq -c
 }
 
-# Failed SSH attempts per source IP, most active first
+# Failed SSH attempts per source IP, with a severity label
+# GREEN: trusted IP, RED: at or above HIGH_THRESHOLD, YELLOW: below it
 count_failed_attempts_by_ip() {
     echo "Failed SSH attempts by IP:"
-    grep -aE "$SSH_FAILED_PATTERN" "$LOG_FILE" | awk '{print $(NF-3)}' | sort | uniq -c | sort -nr
+    grep -aE "$SSH_FAILED_PATTERN" "$LOG_FILE" | awk '{print $(NF-3)}' | sort | uniq -c | sort -nr |
+    while read -r count ip
+    do
+        if is_trusted_ip "$ip"
+        then
+            level="GREEN"
+        elif [ "$count" -ge "$HIGH_THRESHOLD" ]
+        then
+            level="RED"
+        else
+            level="YELLOW"
+        fi
+        echo "  [$level] $ip: $count attempts"
+    done
+}
+
+# Successful SSH logins per source IP
+# A successful login from an untrusted IP is the most dangerous case: RED
+count_successful_logins_by_ip() {
+    echo "Successful SSH logins by IP:"
+    grep -aE "$SSH_SUCCESS_PATTERN" "$LOG_FILE" | awk '{print $(NF-3)}' | sort | uniq -c | sort -nr |
+    while read -r count ip
+    do
+        if is_trusted_ip "$ip"
+        then
+            level="GREEN"
+        else
+            level="RED"
+        fi
+        echo "  [$level] $ip: $count logins"
+    done
+}
+
+# Users who tried sudo without being in the sudo group (YELLOW)
+count_unauthorized_sudo() {
+    echo "Unauthorized sudo attempts:"
+    grep -aE "$SUDO_UNAUTHORIZED_PATTERN" "$LOG_FILE" | awk '{print $4}' | sort | uniq -c |
+    while read -r count user
+    do
+        echo "  [YELLOW] $user: $count attempts"
+    done
 }
 
 # Builds the full report
 generate_report() {
+    echo "Pardus Log Analyzer report - $(date "+%Y-%m-%d %H:%M:%S")"
+    echo "Analyzed file: $LOG_FILE"
+    echo ""
     count_failed_password_attempts
+    echo ""
     count_failed_attempts_by_user
+    echo ""
     count_failed_attempts_by_ip
+    echo ""
+    count_successful_logins_by_ip
+    echo ""
+    count_unauthorized_sudo
 }
 
 # ---------- Main ----------
 check_root
 mkdir -p "$LOG_DIR"
 log_message "Analysis started"
+load_config
 check_file_exists
 check_file_not_empty
 mkdir -p "$REPORT_DIR"
